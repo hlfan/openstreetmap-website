@@ -1,0 +1,16 @@
+<%# locals: () %>
+
+<%# Teaspoon's default boot partial, except that MapLibre is only an ES module, so a module
+    script provides the `maplibregl` global for the specs, which are deferred to run after it. %>
+<script type="importmap">
+  <%= json_escape({ :imports => { "maplibre-gl" => asset_path("maplibre-gl/dist/maplibre-gl.mjs") } }.to_json).html_safe %>
+</script>
+<script type="module">
+  import * as maplibregl from "maplibre-gl";
+  maplibregl.setWorkerUrl(<%= json_escape(asset_path("maplibre-gl/dist/maplibre-gl-worker.mjs").to_json).html_safe %>);
+  window.maplibregl = maplibregl;
+</script>
+<%= javascript_include_tag(*@suite.spec_assets, :debug => @suite.config.expand_assets, :defer => true) %><%# herb:disable erb-no-instance-variables-in-partials %>
+<script type="text/javascript">
+  Teaspoon.onWindowLoad(Teaspoon.execute);
+</script>

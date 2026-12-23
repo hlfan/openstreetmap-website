@@ -64,9 +64,10 @@ export default function (map) {
 
       content.find("textarea").val("").trigger("input");
       map.addObject(changesetData, function (bounds) {
-        if (!hashParams.center && bounds.isValid()) {
+        if (!hashParams.center && !bounds.isEmpty()) {
+          // Jump, so that addObject's overlayadd writes the final view to the #map hash
           OSM.router.withoutMoveListener(function () {
-            map.fitBounds(bounds);
+            map.fitBounds(bounds, { animate: false });
           });
         }
       });

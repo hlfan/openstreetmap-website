@@ -59,6 +59,10 @@ class SearchTest < ApplicationSystemTestCase
   test "search result colors stay the same whichever source responds first" do
     colors = %w[latlon_query nominatim_reverse_query].map do |delayed_source|
       visit "/#map=15/51.76320/-0.00760"
+      # visit can return while the previous page is still shown. The map's module binds the
+      # buttons in the same task that adds the canvas.
+      assert_current_path root_path
+      assert_selector "#map .maplibregl-canvas"
       page.execute_script(<<~JS, delayed_source)
         const delayedPath = arguments[0];
         const fetch = window.fetch.bind(window);
@@ -95,6 +99,22 @@ class SearchTest < ApplicationSystemTestCase
     visit search_path(:lat => "4.321", :lon => "9.876")
 
     assert_field "Search", :with => "4.321, 9.876"
+  end
+
+  test "coordinate search without a result zoom retains the current map zoom" do
+    visit "/#map=16/1/1"
+    assert_selector "#map .maplibregl-canvas"
+    page.execute_script(<<~JS)
+      window.mapErrors = [];
+      window.addEventListener("error", event => window.mapErrors.push(event.message));
+      OSM.router.route("/search?query=51.5%2C-0.1#map=16/1/1");
+    JS
+    assert_current_path search_path, :ignore_query => true
+    assert_selector "#map .maplibregl-marker"
+    assert_in_delta 16, page.evaluate_script("window.__map__.getZoom()"), 0.01
+    assert_in_delta 51.5, page.evaluate_script("window.__map__.getCenter().lat"), 0.00001
+    assert_in_delta(-0.1, page.evaluate_script("window.__map__.getCenter().lng"), 0.00001)
+    assert_empty page.evaluate_script("window.mapErrors")
   end
 
   test "search adds viewbox param to Nominatim link" do

@@ -26,7 +26,6 @@ export default [
         ...globals.jquery,
         Cookies: "readonly",
         I18n: "readonly",
-        L: "readonly",
         Matomo: "readonly",
         OSM: "writable",
         Popper: "readonly",
@@ -169,7 +168,7 @@ export default [
   },
   {
     // Additional configuration for index modules
-    files: ["app/**/index_modules/*.js"],
+    files: ["app/**/index_modules/*.js", "app/assets/javascripts/index.js", "app/assets/javascripts/maplibre/index.js.erb"],
     languageOptions: {
       sourceType: "module"
     },

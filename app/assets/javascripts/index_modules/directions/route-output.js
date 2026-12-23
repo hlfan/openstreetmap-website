@@ -1,18 +1,13 @@
 /* exported RouteOutput */
 function RouteOutput(map) {
-  const popup = L.popup({ autoPanPadding: [100, 100] });
+  const popup = new OSM.MapLibre.Popup({ anchor: "bottom", offset: [0, -5], maxWidth: "300px" });
 
-  const polyline = L.polyline([], {
-    color: "#03f",
-    opacity: 0.3,
-    weight: 10
-  });
-
-  const highlight = L.polyline([], {
-    color: "#ff0",
-    opacity: 0.5,
-    weight: 12
-  });
+  const routeSourceId = "directions-route";
+  const highlightSourceId = "directions-highlight";
+  // Layer opacity, so that the parts of a route that double back over
+  // themselves aren't darker.
+  const routeStyle = { color: "#03f", weight: 10, layerOpacity: 0.3 };
+  let currentRoute = null;
 
   class UnitFormatter {
     constructor(unitObj) {
@@ -90,22 +85,53 @@ function RouteOutput(map) {
       .append(`<td class='ps-3'>${icon}</td>`)
       .append(`<td class="text-break">${popupText}</td>`)
       .append(`<td class="pe-3 distance text-body-secondary text-end">${formatter.stepDistance(dist)}</td>`)
-      .on("click", () => popup
-        .setLatLng(lineseg[0])
-        .setContent(`<p>${popupText}</p>`)
-        .openOn(map))
-      .on("mouseenter", () => highlight
-        .setLatLngs(lineseg)
-        .addTo(map))
-      .on("mouseleave", () => map.removeLayer(highlight));
+      .on("click", () => {
+        popup
+          .setLngLat(lineseg[0])
+          .setHTML(`<p>${popupText}</p>`)
+          .addTo(map);
+        map.panInside(lineseg[0], { padding: [100, 100] });
+      })
+      .on("mouseenter", () => {
+        const geojson = OSM.MapLibre.lineGeoJSON(lineseg);
+        if (map.getSource(highlightSourceId)) {
+          OSM.MapLibre.updateGeoJSONSource(map, highlightSourceId, geojson);
+        } else {
+          OSM.MapLibre.addGeoJSONLayer(map, highlightSourceId, geojson, {
+            color: "#ff0",
+            weight: 12,
+            opacity: 0.5
+          });
+        }
+      })
+      .on("mouseleave", () => OSM.MapLibre.removeGeoJSONLayer(map, highlightSourceId));
   }
 
   const routeOutput = {};
 
+  // Base layer switches remove the route's source and layers. The highlight only lasts
+  // while hovering, so it isn't restored.
+  function restoreRouteOnStyleLoad() {
+    if (!currentRoute) return;
+    if (map.getSource(routeSourceId)) return;
+    const routeGeoJSON = OSM.MapLibre.lineGeoJSON(currentRoute.line);
+    OSM.MapLibre.addGeoJSONLayer(map, routeSourceId, routeGeoJSON, routeStyle);
+  }
+  map._overlayRestorers?.set(routeSourceId, restoreRouteOnStyleLoad);
+
   routeOutput.write = function (route) {
-    polyline
-      .setLatLngs(route.line)
-      .addTo(map);
+    currentRoute = route;
+
+    const routeGeoJSON = OSM.MapLibre.lineGeoJSON(route.line);
+    // The route can arrive before the style has loaded, e.g. in a background tab.
+    map.onceStyleReady(() => {
+      if (currentRoute !== route) return;
+      if (map.getSource(routeSourceId)) {
+        OSM.MapLibre.updateGeoJSONSource(map, routeSourceId, routeGeoJSON);
+      } else {
+        OSM.MapLibre.addGeoJSONLayer(map, routeSourceId, routeGeoJSON, routeStyle);
+      }
+    });
 
     writeTable(route);
 
@@ -114,7 +140,7 @@ function RouteOutput(map) {
       writeTable(route);
     });
 
-    const blob = new Blob([JSON.stringify(polyline.toGeoJSON())], { type: "application/geo+json" });
+    const blob = new Blob([JSON.stringify(routeGeoJSON)], { type: "application/geo+json" });
 
     URL.revokeObjectURL(downloadURL);
     downloadURL = URL.createObjectURL(blob);
@@ -128,14 +154,22 @@ function RouteOutput(map) {
       .prop("href", route.demolink);
   };
 
-  routeOutput.fit = () => map.fitBounds(polyline.getBounds().pad(0.05));
+  routeOutput.fit = function () {
+    if (!currentRoute) return;
+    const bounds = OSM.MapLibre.getGeoJSONBounds(OSM.MapLibre.lineGeoJSON(currentRoute.line));
+    map.fitBounds(OSM.MapLibre.padBounds(bounds, 0.05));
+  };
 
-  routeOutput.isVisible = () => map.hasLayer(polyline);
+  routeOutput.isVisible = function () {
+    return Boolean(map.getSource(routeSourceId));
+  };
 
   routeOutput.remove = function () {
-    map
-      .removeLayer(popup)
-      .removeLayer(polyline);
+    popup.remove();
+    map._overlayRestorers?.delete(routeSourceId);
+    OSM.MapLibre.removeGeoJSONLayer(map, routeSourceId);
+    OSM.MapLibre.removeGeoJSONLayer(map, highlightSourceId);
+    currentRoute = null;
 
     $("#directions_distance_units_settings input").off();
 

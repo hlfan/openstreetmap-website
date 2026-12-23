@@ -35,6 +35,18 @@ OSM.MapLibre.Marker = class extends maplibregl.Marker {
     if (autoPan && options.draggable) this._enableAutoPan();
   }
 
+  // MapLibre labels only its own default marker, not a custom element like
+  // this one, so label it the same way.
+  addTo(map) {
+    if (!this._element.hasAttribute("aria-label")) {
+      this._element.setAttribute("aria-label", map._getUIString("Marker.Title"));
+    }
+    if (!this._element.hasAttribute("role")) {
+      this._element.setAttribute("role", this.isDraggable() || this.getPopup() ? "button" : "img");
+    }
+    return super.addTo(map);
+  }
+
   _enableAutoPan() {
     const edgeDistance = 50,
           maxPanStep = 10;

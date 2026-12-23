@@ -1,4 +1,4 @@
-L.OSM.sidebar = function (selector) {
+OSM.MapLibre.sidebar = function (selector) {
   const control = {},
         sidebar = $(selector);
   let current = $(),
@@ -50,7 +50,7 @@ L.OSM.sidebar = function (selector) {
       }
     }
 
-    map.invalidateSize({ pan: false, animate: false });
+    map.resizeKeepingTopLeft();
 
     current
       .show()

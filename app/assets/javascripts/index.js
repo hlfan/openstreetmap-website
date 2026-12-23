@@ -1,28 +1,35 @@
+//= stub maplibre/index
 //= require_self
 //= require numbered_pagination
-//= require leaflet.sidebar
-//= require leaflet.sidebar-pane
-//= require leaflet.locate
-//= require leaflet.layers
-//= require leaflet.legend
-//= require leaflet.note
-//= require leaflet.share
-//= require leaflet.query
+//= require maplibre/main_map
+//= require maplibre/sidebar
+//= require maplibre/sidebar_pane
+//= require maplibre/zoom_control
+//= require maplibre/locate_control
+//= require maplibre/layers_control
+//= require maplibre/legend_control
+//= require maplibre/note_control
+//= require maplibre/share_control
+//= require maplibre/query_control
+//= require maplibre/location_filter
 //= require index/contextmenu
 //= require index/initializations
 //= require index/layers/data
 //= require index/layers/notes
 //= require router
 
+// MapLibre is an ES module, so this bundle is one too. The required files use the hoisted
+// imports; osm/maplibre is stubbed out above so that it isn't bundled twice.
+import * as maplibregl from "maplibre-gl";
+import "osm/maplibre";
+
 OSM.initializations = [];
 
 $(function () {
-  const map = new L.OSM.Map("map", {
-    zoomControl: false,
-    layerControl: false,
-    contextmenu: true,
-    worldCopyJump: true
+  const map = new OSM.MapLibre.MainMap({
+    container: "map"
   });
+  window.__map__ = map;
 
   OSM.loadSidebarContent = function (path) {
     map.setSidebarOverlaid(false);
@@ -61,64 +68,53 @@ $(function () {
 
   const params = OSM.mapParams();
 
-  map.attributionControl.setPrefix("");
-
   map.updateLayers(params.layers);
 
   map.on("baselayerchange", function (e) {
-    if (map.getZoom() > e.layer.options.maxZoom) {
-      map.setView(map.getCenter(), e.layer.options.maxZoom, { reset: true });
+    const maxZoom = e.layer?.maxZoom;
+    if (maxZoom && map.getZoom() > maxZoom) {
+      map.setView(map.getCenter(), maxZoom, { reset: true });
     }
   });
 
-  const sidebar = L.OSM.sidebar("#map-ui")
+  const sidebar = OSM.MapLibre.sidebar("#map-ui")
     .addTo(map);
 
-  const position = $("html").attr("dir") === "rtl" ? "topleft" : "topright";
+  const position = $("html").attr("dir") === "rtl" ? "top-left" : "top-right";
+
+  const layersControl = OSM.MapLibre.layers({ sidebar });
+  const legendControl = OSM.MapLibre.legend({ sidebar });
+  const shareControl = OSM.MapLibre.share({ sidebar });
+  const noteControl = OSM.MapLibre.note();
+  const queryControl = OSM.MapLibre.query();
 
   function addControlGroup(controls) {
-    for (const control of controls) control.addTo(map);
+    for (const control of controls) map.addControl(control, position);
 
-    const firstContainer = controls[0].getContainer();
-    $(firstContainer).find(".control-button").first()
+    $(controls[0].getContainer()).find(".control-button").first()
       .addClass("control-button-first");
-
-    const lastContainer = controls[controls.length - 1].getContainer();
-    $(lastContainer).find(".control-button").last()
+    $(controls[controls.length - 1].getContainer()).find(".control-button").last()
       .addClass("control-button-last");
   }
 
-  addControlGroup([
-    L.OSM.zoom({ position }),
-    L.OSM.locate({ position })
-  ]);
+  addControlGroup([OSM.MapLibre.zoom(), OSM.MapLibre.locate()]);
+  addControlGroup([layersControl, legendControl, shareControl]);
+  addControlGroup([noteControl]);
+  addControlGroup([queryControl]);
 
-  addControlGroup([
-    L.OSM.layers({
-      position,
-      sidebar,
-      layers: map.baseLayers
-    }),
-    L.OSM.legend({ position, sidebar }),
-    L.OSM.share({
-      position,
-      sidebar,
-      "short": true
-    })
-  ]);
-
-  addControlGroup([
-    L.OSM.note({ position, sidebar })
-  ]);
-
-  addControlGroup([
-    L.OSM.query({ position, sidebar })
-  ]);
-
-  L.control.scale()
-    .addTo(map);
+  // MapLibre stacks each new bottom control above the previous one, so add
+  // imperial first to show metric on top, as Leaflet's scale did.
+  map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-left");
+  map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
   OSM.initializations.forEach(func => func(map));
+
+  // Position the map first, as overlays load data for its bounds when added.
+  if (params.bounds) {
+    map.fitBounds(params.bounds);
+  } else {
+    map.setView({ lng: params.lon, lat: params.lat }, params.zoom);
+  }
 
   if (OSM.STATUS !== "api_offline" && OSM.STATUS !== "database_offline") {
     OSM.initializeNotesLayer(map);
@@ -136,7 +132,7 @@ $(function () {
     }
   }
 
-  $(".leaflet-control .control-button").tooltip({ placement: "left", container: "body" });
+  $(".maplibregl-ctrl .control-button").tooltip({ placement: "left", container: "body" });
 
   const expires = new Date();
   const thisYear = expires.getFullYear();
@@ -154,6 +150,8 @@ $(function () {
   for (const e of ["moveend", "baselayerchange", "overlayadd", "overlayremove"]) {
     map.on(e, updateCookieAndLinks);
   }
+  // The initial view's moveend fired before these listeners were added.
+  updateCookieAndLinks();
 
   if (OSM.cookies.get("_osm_welcome") !== "hide") {
     $(".welcome").addClass("d-md-block");
@@ -177,8 +175,9 @@ $(function () {
 
   if (OSM.MATOMO) {
     const matomoLayerHandler = function (e) {
-      if (e.layer.options) {
-        const goal = OSM.MATOMO.goals[e.layer.options.layerId];
+      const layerOptions = e.layer;
+      if (layerOptions) {
+        const goal = OSM.MATOMO.goals[layerOptions.layerId];
 
         if (goal) {
           $("body").trigger("matomogoal", goal);
@@ -189,16 +188,18 @@ $(function () {
     map.on("overlayadd", matomoLayerHandler);
   }
 
-  if (params.bounds) {
-    map.fitBounds(params.bounds);
-  } else {
-    map.setView([params.lat, params.lon], params.zoom);
-  }
-
   if (params.marker && params.mrad) {
-    L.circle([params.mlat, params.mlon], { radius: params.mrad }).addTo(map);
+    const circleGeoJSON = OSM.MapLibre.circleGeoJSON(
+      { lat: params.mlat, lng: params.mlon }, params.mrad
+    );
+    const circleStyle = { color: "#03f", fillOpacity: 0.2, weight: 2, opacity: 0.5 };
+    map.onceStyleReady(() => {
+      OSM.MapLibre.addGeoJSONLayer(map, "url-marker-circle", circleGeoJSON, circleStyle);
+    });
   } else if (params.marker) {
-    L.marker([params.mlat, params.mlon], { icon: OSM.getMarker({ color: "var(--marker-blue)" }) }).addTo(map);
+    new OSM.MapLibre.Marker({ icon: "dot", color: "var(--marker-blue)" })
+      .setLngLat([params.mlon, params.mlat])
+      .addTo(map);
   }
 
   function remoteEditHandler(bbox, object) {

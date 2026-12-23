@@ -1,11 +1,8 @@
 //= require download_util
+
 OSM.initializeDataLayer = function (map) {
   let dataLoader, loadedBounds;
   const dataLayer = map.dataLayer;
-
-  dataLayer.isWayArea = function () {
-    return false;
-  };
 
   dataLayer.on("click", function (e) {
     const feature = e.layer.feature;
@@ -28,7 +25,9 @@ OSM.initializeDataLayer = function (map) {
 
   function updateData() {
     const bounds = map.getBounds();
-    if (!loadedBounds || !loadedBounds.contains(bounds)) {
+    // The API would reject the request, e.g. for the whole world before the map is positioned.
+    if (OSM.MapLibre.boundsSize(bounds) >= OSM.MAX_REQUEST_AREA) return;
+    if (!loadedBounds || !OSM.MapLibre.boundsContainBounds(loadedBounds, bounds)) {
       getData();
     }
   }
@@ -85,18 +84,16 @@ OSM.initializeDataLayer = function (map) {
     function getRequestBounds(bounds) {
       const wrapped = getWrappedBounds(bounds);
       if (wrapped.minLng > wrapped.maxLng) {
-        // BBox is crossing antimeridian: split into two bboxes in order to stay
-        // within OSM API's map endpoint permitted range for longitude [-180..180].
         return [
-          L.latLngBounds([wrapped.minLat, wrapped.minLng], [wrapped.maxLat, 180]),
-          L.latLngBounds([wrapped.minLat, -180], [wrapped.maxLat, wrapped.maxLng])
+          new maplibregl.LngLatBounds([wrapped.minLng, wrapped.minLat], [180, wrapped.maxLat]),
+          new maplibregl.LngLatBounds([-180, wrapped.minLat], [wrapped.maxLng, wrapped.maxLat])
         ];
       }
-      return [L.latLngBounds([wrapped.minLat, wrapped.minLng], [wrapped.maxLat, wrapped.maxLng])];
+      return [new maplibregl.LngLatBounds([wrapped.minLng, wrapped.minLat], [wrapped.maxLng, wrapped.maxLat])];
     }
 
     function fetchDataForBounds(bounds) {
-      return fetch(`/api/${OSM.API_VERSION}/map.json?bbox=${bounds.toBBoxString()}`, {
+      return fetch(`/api/${OSM.API_VERSION}/map.json?bbox=${OSM.MapLibre.boundsToBBoxString(bounds)}`, {
         headers: { ...OSM.oauth },
         signal: dataLoader.signal
       });
@@ -124,17 +121,17 @@ OSM.initializeDataLayer = function (map) {
         )
       )
       .then(dataArray => {
-        dataLayer.clearLayers();
-        const allElements = dataArray.flatMap(item => item.elements);
-        const originalFeatures = dataLayer.buildFeatures({ elements: allElements });
-        // clone features when crossing antimeridian to work around Leaflet restrictions
-        const features = requestBounds.length > 1 ?
-          [...originalFeatures, ...cloneFeatures(originalFeatures)] : originalFeatures;
+        // MapLibre renders world copies, so the halves of a split request need no longitude shift.
+        const features = dataArray.flatMap(data =>
+          OSM.MapLibre.osmJsonToGeoJSON(data, { isWayArea: () => false }).features
+        );
+        const featureCollection = { type: "FeatureCollection", features };
 
         function addFeatures() {
           $("#browse_status").empty();
-          dataLayer.addData(features);
+          dataLayer.setData(featureCollection);
           loadedBounds = bounds;
+          map.bringElementHighlightToFront();
         }
 
         function cancelAddFeatures() {
@@ -145,10 +142,6 @@ OSM.initializeDataLayer = function (map) {
           addFeatures();
         } else {
           displayFeatureWarning(features.length, addFeatures, cancelAddFeatures);
-        }
-
-        if (map._objectLayer) {
-          map._objectLayer.bringToFront();
         }
       })
       .catch(function (error) {
@@ -162,27 +155,5 @@ OSM.initializeDataLayer = function (map) {
         dataLoader = null;
         spanLoading.remove();
       });
-  }
-
-  function cloneFeatures(features) {
-    const offset = map.getCenter().lng < 0 ? -360 : 360;
-
-    const cloneNode = ({ latLng, ...rest }) => ({
-      ...rest,
-      latLng: { ...latLng, lng: latLng.lng + offset }
-    });
-
-    return features.flatMap(feature => {
-      if (feature.type === "node") {
-        return [cloneNode(feature)];
-      }
-
-      if (feature.type === "way") {
-        const clonedNodes = feature.nodes.map(cloneNode);
-        return [{ ...feature, nodes: clonedNodes }];
-      }
-
-      return [];
-    });
   }
 };

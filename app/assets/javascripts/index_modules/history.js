@@ -1,6 +1,10 @@
 //= require ./history/changesets-layer
 /* global ChangesetsLayer */
 
+// Used by the required changesets layer.
+// eslint-disable-next-line no-unused-vars
+import * as maplibregl from "maplibre-gl";
+
 export default function (map) {
   $("#sidebar_content")
     .on("click", ".changeset_more a", loadMoreChangesets)
@@ -15,19 +19,19 @@ export default function (map) {
   map.on("zoomstart", () => inZoom = true);
   map.on("zoomend", () => inZoom = false);
 
-  const changesetsLayer = new ChangesetsLayer()
-    .on("mouseover", function (e) {
-      if (inZoom) return;
-      toggleChangesetHighlight(e.layer.id, true);
-    })
-    .on("mouseout", function (e) {
-      if (inZoom) return;
-      toggleChangesetHighlight(e.layer.id, false);
-    })
-    .on("requestscrolltochangeset", function (e) {
-      const [item] = $(`#changeset_${e.id}`);
-      item?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
+  const changesetsLayer = new ChangesetsLayer();
+  changesetsLayer.on("mouseover", function (e) {
+    if (inZoom) return;
+    toggleChangesetHighlight(e.layer.id, true);
+  });
+  changesetsLayer.on("mouseout", function (e) {
+    if (inZoom) return;
+    toggleChangesetHighlight(e.layer.id, false);
+  });
+  changesetsLayer.on("requestscrolltochangeset", function (e) {
+    const [item] = $(`#changeset_${e.id}`);
+    item?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
 
   let changesetIntersectionObserver;
 
@@ -231,15 +235,17 @@ export default function (map) {
   }
 
   function setBboxFetchData(data) {
-    const crs = map.options.crs;
-    const sw = map.getBounds().getSouthWest();
-    const ne = map.getBounds().getNorthEast();
-    const swClamped = crs.unproject(crs.project(sw));
-    const neClamped = crs.unproject(crs.project(ne));
+    const bounds = map.getBounds();
+    const sw = bounds.getSouthWest();
+    const ne = bounds.getNorthEast();
+    const latSpan = ne.lat - sw.lat;
+    const lngSpan = ne.lng - sw.lng;
 
-    if (sw.lat >= swClamped.lat || ne.lat <= neClamped.lat || ne.lng - sw.lng < 360) {
-      data.set("bbox", map.getBounds().toBBoxString());
-    }
+    // No bbox for a view of the whole world, which at MapLibre's minimum zoom spans all
+    // latitudes even when it shows less than 360° of longitude.
+    if (latSpan >= 170 || lngSpan >= 360) return;
+
+    data.set("bbox", OSM.MapLibre.boundsToBBoxString(bounds));
   }
 
   function setListFetchData(data, url) {
@@ -281,7 +287,7 @@ export default function (map) {
 
     if (!isHistory) {
       const bounds = changesetsLayer.getBounds();
-      if (bounds.isValid()) map.fitBounds(bounds);
+      if (!bounds.isEmpty()) map.fitBounds(bounds);
     }
   }
 

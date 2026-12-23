@@ -17,6 +17,15 @@ OSM.MapLibre.showWebGLError = function (container) {
   }
 };
 
+OSM.MapLibre.setButtonTitle = function ($button, title) {
+  $button.attr("title", title);
+  $button.attr("data-bs-original-title", title);
+  const tooltipInstance = window.bootstrap?.Tooltip.getInstance($button[0]);
+  if (tooltipInstance) {
+    tooltipInstance.setContent({ ".tooltip-inner": title });
+  }
+};
+
 OSM.MapLibre.Map = class extends maplibregl.Map {
   constructor({ allowRotation, ...options } = {}) {
     const rotationOptions = {};
@@ -39,8 +48,7 @@ OSM.MapLibre.Map = class extends maplibregl.Map {
         ...options
       });
     } catch (error) {
-      const structuredError = JSON.parse(error.message);
-      if (structuredError.type === "webglcontextcreationerror") {
+      if (error instanceof maplibregl.GPUInitializationError) {
         OSM.MapLibre.showWebGLError(options.container);
       }
       // the constructor panicked => we need to re-throw
@@ -71,6 +79,20 @@ OSM.MapLibre.Map = class extends maplibregl.Map {
 
   zoomTo(zoom, ...args) {
     return super.zoomTo(zoom - 1, ...args);
+  }
+
+  // Unlike isStyleLoaded(), which also waits for tiles and images, this stays true from
+  // style.load until the next setStyle().
+  isStyleReady() {
+    return Boolean(this.style?._loaded);
+  }
+
+  onceStyleReady(fn) {
+    if (this.isStyleReady()) {
+      fn();
+      return;
+    }
+    this.once("style.load", fn);
   }
 };
 

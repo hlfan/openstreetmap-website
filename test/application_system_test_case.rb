@@ -31,7 +31,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
       "network.proxy.http_port" => 9,
       "network.proxy.ssl" => "127.0.0.1",
       "network.proxy.ssl_port" => 9,
-      "network.proxy.no_proxies_on" => "rails-app"
+      "network.proxy.no_proxies_on" => "rails-app",
+      # MapLibre needs WebGL, which headless Firefox disables without a GPU, e.g. in Docker.
+      "webgl.force-enabled" => true,
+      "webgl.disable-fail-if-major-performance-caveat" => true
     )
 
     options = {
@@ -102,5 +105,24 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
 
   def within_content_heading(&)
     within("#content > .content-heading", &)
+  end
+
+  # Scripts run through WebDriver can't import ES modules, so expose MapLibre as
+  # `maplibregl` from a module script carrying the page's nonce.
+  def expose_maplibregl
+    execute_script(<<~JS)
+      if (!document.documentElement.dataset.maplibregl) {
+        const script = document.createElement("script");
+        script.type = "module";
+        script.nonce = document.querySelector("script[nonce]")?.nonce ?? "";
+        script.textContent = `
+          import * as maplibregl from "maplibre-gl";
+          window.maplibregl = maplibregl;
+          document.documentElement.dataset.maplibregl = "ready";
+        `;
+        document.head.append(script);
+      }
+    JS
+    assert_selector "html[data-maplibregl='ready']", :visible => :all
   end
 end

@@ -1,5 +1,7 @@
 OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
-  constructor({ includeReportLink, credit, ...options } = {}) {
+  // newTabLinks opens the copyright, terms and donation links in a new tab
+  // (for the embed, which lives in an iframe). Other credit links always do.
+  constructor({ includeReportLink, newTabLinks, credit, ...options } = {}) {
     if (includeReportLink) {
       options.compact = false;
     }
@@ -7,6 +9,7 @@ OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
     this._map = null;
     this._container = null;
     this._includeReportLink = Boolean(includeReportLink);
+    this._newTabLinks = Boolean(newTabLinks);
     this._credit = credit;
     this._boundUpdateReportLink = this._updateReportLink.bind(this);
   }
@@ -29,8 +32,7 @@ OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
 
     const copyrightLink = document.createElement("a");
     copyrightLink.href = "/copyright";
-    copyrightLink.target = "_blank";
-    copyrightLink.rel = "noopener noreferrer";
+    this._setNewTab(copyrightLink, this._newTabLinks);
     copyrightLink.textContent = OSM.i18n.t("javascripts.map.openstreetmap_contributors");
 
     attribHTML += OSM.i18n.t("javascripts.map.copyright_text", {
@@ -46,8 +48,7 @@ OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
 
     const termsLink = document.createElement("a");
     termsLink.href = "https://wiki.osmfoundation.org/wiki/Terms_of_Use";
-    termsLink.target = "_blank";
-    termsLink.rel = "noopener noreferrer";
+    this._setNewTab(termsLink, this._newTabLinks);
     termsLink.textContent = OSM.i18n.t("javascripts.map.website_and_api_terms");
     attribHTML += termsLink.outerHTML;
 
@@ -77,8 +78,7 @@ OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
     }
     const link = document.createElement("a");
     link.href = credit.href;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+    this._setNewTab(link, this._newTabLinks || !credit.donate);
     link.textContent = text;
 
     if (credit.donate) {
@@ -86,6 +86,13 @@ OSM.MapLibre.AttributionControl = class extends maplibregl.AttributionControl {
     }
 
     return link.outerHTML;
+  }
+
+  _setNewTab(link, newTab) {
+    if (newTab) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
   }
 
   onAdd(map) {

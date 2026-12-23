@@ -1,5 +1,5 @@
 <% content_for :head do %>
-  <%= javascript_include_tag "index" %>
+  <%= javascript_include_tag "index", :type => "module", :preload_links_header => false %>
 <% end %>
 
 <% content_for(:body_class) { "map-layout h-100 d-flex flex-column overflow-hidden" } %>

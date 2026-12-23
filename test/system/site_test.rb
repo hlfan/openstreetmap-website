@@ -88,7 +88,7 @@ class SiteTest < ApplicationSystemTestCase
     end
     within "#map-ui" do
       assert_field "Map Notes", :disabled => true
-      find_field("Map Notes", :disabled => true).hover
+      find(".form-check[data-name='notes']").hover
     end
     assert_selector ".tooltip", :text => "Zoom in to see"
   end

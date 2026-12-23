@@ -1,15 +1,16 @@
 //= require download_util
 
+import * as maplibregl from "maplibre-gl";
+
 export default function (map) {
-  const locationFilter = new L.LocationFilter({
-    enableButton: false,
-    adjustButton: false
-  }).on("change", e => update(e.bounds));
+  const locationFilter = new OSM.MapLibre.LocationFilter();
+  locationFilter.on("change", e => update(e.bounds));
 
   function getBounds() {
-    return L.latLngBounds(
-      { lat: $("#minlat").val(), lng: $("#minlon").val() },
-      { lat: $("#maxlat").val(), lng: $("#maxlon").val() });
+    return new maplibregl.LngLatBounds(
+      [parseFloat($("#minlon").val()), parseFloat($("#minlat").val())],
+      [parseFloat($("#maxlon").val()), parseFloat($("#maxlat").val())]
+    );
   }
 
   function boundsChanged() {
@@ -25,7 +26,7 @@ export default function (map) {
 
     $("#drag_box").hide();
 
-    locationFilter.setBounds(map.getBounds().pad(-0.2));
+    locationFilter.setBounds(OSM.MapLibre.padBounds(map.getBounds(), -0.2));
     locationFilter.enable();
     update(locationFilter.getBounds());
   }
@@ -62,10 +63,11 @@ export default function (map) {
   }
 
   function setBounds(bounds) {
-    const sw = OSM.cropLocation(bounds.getSouthWest(), map.getZoom());
+    const zoom = map.getZoom();
+    const sw = OSM.cropLocation(bounds.getSouthWest(), zoom);
     $("#minlon").val(sw.lng);
     $("#minlat").val(sw.lat);
-    const ne = OSM.cropLocation(bounds.getNorthEast(), map.getZoom());
+    const ne = OSM.cropLocation(bounds.getNorthEast(), zoom);
     $("#maxlon").val(ne.lng);
     $("#maxlat").val(ne.lat);
 
@@ -73,13 +75,13 @@ export default function (map) {
   }
 
   function validateControls() {
-    const tooLarge = getBounds().getSize() > OSM.MAX_REQUEST_AREA;
+    const tooLarge = OSM.MapLibre.boundsSize(getBounds()) > OSM.MAX_REQUEST_AREA;
     $("#export_osm_too_large").toggle(tooLarge);
     $("#export_commit").toggle(!tooLarge);
   }
 
   function checkSubmit(e) {
-    if (getBounds().getSize() > OSM.MAX_REQUEST_AREA) e.preventDefault();
+    if (OSM.MapLibre.boundsSize(getBounds()) > OSM.MAX_REQUEST_AREA) e.preventDefault();
   }
 
   return {
@@ -89,9 +91,8 @@ export default function (map) {
     },
 
     init() {
-      map
-        .addLayer(locationFilter)
-        .on("moveend", mapMoved);
+      locationFilter.addTo(map);
+      map.on("moveend", mapMoved);
 
       $("#maxlat, #minlon, #maxlon, #minlat").change(boundsChanged);
       $("#drag_box").click(enableFilter);
@@ -122,9 +123,8 @@ export default function (map) {
     },
 
     unload() {
-      map
-        .removeLayer(locationFilter)
-        .off("moveend", mapMoved);
+      locationFilter.remove();
+      map.off("moveend", mapMoved);
     }
   };
 }
